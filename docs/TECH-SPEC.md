@@ -577,6 +577,20 @@ VITE_SUPABASE_PUBLISHABLE_KEY
 > publishable key 는 클라이언트에 노출되도록 설계된 값이라 번들에 들어가도 문제없다.
 > 방어선은 RLS 다 (§4.4).
 
+#### SPA fallback (`vercel.json`)
+
+라우팅이 경로 기반(`/round`, `/ranking`, `/admin`)이라 정적 호스팅에 그대로 올리면
+**주소창 직접 입력·새로고침·북마크 진입에서 404** 가 난다. 서버에 그 경로의 파일이
+없기 때문이다. 화면 안에서 탭을 눌러 이동할 때는 멀쩡하므로 개발 중에는 드러나지 않고,
+모임 현장에서 새로고침 한 번에 터진다.
+
+```json
+{ "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }] }
+```
+
+Vercel 은 재작성 전에 실제 파일을 먼저 찾으므로 `/assets/*.js` 같은 요청은
+그대로 서빙되고, 남는 경로만 `index.html` 로 넘어가 라우터가 처리한다.
+
 ---
 
 ## 9. Supabase 무료 티어 운영 제약
