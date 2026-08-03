@@ -1,0 +1,43 @@
+name: Supabase keepalive
+
+# Supabase Free 플랜은 1주 미사용 시 프로젝트를 일시정지한다.
+# 주 1회 모임이면 정확히 경계선이라, 우천·명절로 한 주 쉬면
+# 모임 당일에 앱이 안 켜지고 대시보드에서 수동으로 깨워야 한다.
+#
+# health_check() RPC 는 members 테이블을 실제로 읽으므로
+# 확실한 DB 활동으로 기록된다. (인원 수는 응답에 노출하지 않는다)
+
+on:
+  schedule:
+    # 매주 월·목 03:00 UTC (한국시간 12:00) — 최대 공백이 4일이라 1주 한도에 여유가 있다
+    - cron: '0 3 * * 1,4'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping Supabase
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          set -euo pipefail
+
+          response=$(curl --silent --show-error --fail --max-time 30 \
+            --retry 3 --retry-delay 10 --retry-all-errors \
+            -X POST "${SUPABASE_URL}/rest/v1/rpc/health_check" \
+            -H "apikey: ${SUPABASE_PUBLISHABLE_KEY}" \
+            -H "Content-Type: application/json" \
+            -d '{}')
+
+          echo "response: ${response}"
+
+          # 응답 형태까지 확인한다 — 200 만 보면 프로젝트가 깨어났는지 알 수 없다
+          if [ "${response}" != '{"ok": true}' ] && [ "${response}" != '{"ok":true}' ]; then
+            echo "::error::예상과 다른 응답입니다. 프로젝트 상태를 확인하세요."
+            exit 1
+          fi
+
+          echo "Supabase 정상"

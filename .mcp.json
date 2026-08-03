@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "playwright": {
+      "command": "C:\\Program Files\\nodejs\\npx.cmd",
+      "args": ["-y", "@playwright/mcp@latest", "--isolated", "--viewport-size", "1280x900"],
+      "env": {
+        "PATH": "C:\\Program Files\\nodejs;${PATH}"
+      }
+    },
+    "supabase": {
+      "type": "http",
+      "url": "https://mcp.supabase.com/mcp?project_ref=muhgvxiegcjbwztfqmml&read_only=false&features=database,docs,development"
+    }
+  }
+}
