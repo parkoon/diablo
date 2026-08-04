@@ -10,20 +10,23 @@ export const COURTS = 3
 /** 한 코트당 인원 (복식) */
 export const PLAYERS_PER_COURT = 4
 
-/** 한 라운드에 출전하는 인원 */
-export const PLAYERS_PER_ROUND = COURTS * PLAYERS_PER_COURT
-
-/** 고정 페어 상한 (라운드당) */
+/** 고정 페어 상한 (라운드당). DB 의 enforce_pair_limit 트리거가 함께 강제한다 */
 export const MAX_FIXED_PAIRS = 3
-
-/** 실력점수 shrinkage 기준 표본 (세트) @see PLANNING §7.1 */
-export const SKILL_SAMPLE_K = 10
 
 /** 표본이 없을 때의 기본 실력점수 */
 export const DEFAULT_SKILL = 0.5
 
 /** 다양성 페널티 집계 범위 (최근 N세션) @see PLANNING §6.4 */
 export const DIVERSITY_WINDOW_SESSIONS = 3
+
+/**
+ * 라운드 화면 폴링 주기 (ms).
+ *
+ * 3면이 각자 자기 코트를 기록하므로 남의 기록이 보여야 한다.
+ * 세션 3시간 × 4회/분 ≈ 720회 조회인데, 라운드당 행이 3개뿐이라
+ * 무료 티어 대역폭(5GB/월)에 미치는 영향은 무시할 수준이다.
+ */
+export const ROUND_POLL_MS = 15_000
 
 /** 매칭 점수 가중치 @see PLANNING §6.4 */
 export const WEIGHTS = {
@@ -73,8 +76,16 @@ export const TITLE_POINTS = {
   },
 } as const
 
-/** 클럽 누적 점수: 승 1회당 배점 @see PLANNING §7.2.2 */
-export const CLUB_POINTS_PER_WIN = 1
+/**
+ * ⚠️ 클라이언트에 두지 않는 값
+ *
+ *   실력점수 shrinkage 기준 표본 K = 10   →  member_stats 뷰
+ *   클럽 누적 점수 (승 1회당 1점)         →  member_rankings 뷰
+ *
+ * 둘 다 DB 가 계산해서 내려주므로 여기에 상수로 두면
+ * "고쳤는데 아무것도 안 바뀐다"는 함정이 된다.
+ * @see PLANNING §7.1, §7.2.2
+ */
 
 /** 타이틀 표시 문구 — 등록 화면과 랭킹 화면이 같은 어휘를 쓴다 */
 export const TIER_LABEL = {

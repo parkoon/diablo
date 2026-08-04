@@ -19,12 +19,6 @@ const MAX_SKILL_GAP = 2
 /** 레벨 응집을 0~1 로 정규화할 때 쓰는 표준편차 상한 */
 const MAX_STDDEV = 0.5
 
-export type ScoredSplit = {
-  teamA: readonly [Candidate, Candidate]
-  teamB: readonly [Candidate, Candidate]
-  score: number
-}
-
 /**
  * 공정성 — 4명의 우선순위 점수 평균.
  * 오래 못 뛴 사람이 많이 포함될수록 높다.

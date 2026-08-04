@@ -25,7 +25,6 @@ import type { Member } from '../api/get-members'
 
 const schema = z.object({
   name: z.string().trim().min(1, '이름을 입력하세요').max(20, '20자 이내로 입력하세요'),
-  isGuest: z.boolean(),
   isAdmin: z.boolean(),
   active: z.boolean(),
   email: z.string().trim(),
@@ -39,11 +38,29 @@ type Props = {
   /** 없으면 신규 등록 */
   member?: Member
   linkedEmail?: string
+  /** 신규 등록을 게스트로 할 것인가. 수정 시에는 무시된다 */
+  asGuest?: boolean
 }
 
-/** 모바일에서는 다이얼로그보다 바텀 시트가 자연스럽다 */
-export function MemberFormDrawer({ open, onOpenChange, member, linkedEmail }: Props) {
+/**
+ * 회원·게스트 등록/수정.
+ *
+ * **게스트 여부는 등록할 때 정해지고 이후 바뀌지 않는다.**
+ * 계정이 연결된 회원을 게스트로 바꾸면 DB 의 `guest_has_no_account` 제약에
+ * 걸려 저장 자체가 실패한다. 전환을 막고 등록 경로를 둘로 나누는 편이
+ * "계정을 조용히 끊는" 것보다 안전하다.
+ *
+ * 모바일에서는 다이얼로그보다 바텀 시트가 자연스럽다.
+ */
+export function MemberFormDrawer({
+  open,
+  onOpenChange,
+  member,
+  linkedEmail,
+  asGuest = false,
+}: Props) {
   const isEdit = !!member
+  const isGuest = isEdit ? member.is_guest : asGuest
   const [error, setError] = useState<string | null>(null)
 
   const create = useCreateMember()
@@ -53,37 +70,28 @@ export function MemberFormDrawer({ open, onOpenChange, member, linkedEmail }: Pr
 
   const { register, handleSubmit, watch, setValue, reset, formState } = useForm<FormValues>({
     resolver: zodResolver(schema),
-    defaultValues: { name: '', isGuest: false, isAdmin: false, active: true, email: '' },
+    defaultValues: { name: '', isAdmin: false, active: true, email: '' },
   })
-  const isGuest = watch('isGuest')
 
   useEffect(() => {
     if (!open) return
     setError(null)
     reset({
       name: member?.name ?? '',
-      isGuest: member?.is_guest ?? false,
       isAdmin: member?.role === 'admin',
       active: member?.active ?? true,
       email: linkedEmail ?? '',
     })
   }, [open, member, linkedEmail, reset])
 
-  // 게스트는 계정을 가질 수 없다 (DB CHECK 제약과 동일)
-  useEffect(() => {
-    if (isGuest) {
-      setValue('isAdmin', false)
-      setValue('email', '')
-    }
-  }, [isGuest, setValue])
-
   const onSubmit = handleSubmit(async (values) => {
     setError(null)
     try {
+      // 게스트는 계정도 운영진 권한도 가질 수 없다 (DB CHECK 제약과 동일)
       const payload = {
         name: values.name.trim(),
-        is_guest: values.isGuest,
-        role: values.isAdmin ? 'admin' : 'member',
+        is_guest: isGuest,
+        role: !isGuest && values.isAdmin ? 'admin' : 'member',
         active: values.active,
       }
 
@@ -94,7 +102,7 @@ export function MemberFormDrawer({ open, onOpenChange, member, linkedEmail }: Pr
       // 계정 연결은 별도 RPC — 이메일이 바뀌었을 때만 호출한다
       const nextEmail = values.email.trim()
       const prevEmail = linkedEmail ?? ''
-      if (!values.isGuest && nextEmail !== prevEmail) {
+      if (!isGuest && nextEmail !== prevEmail) {
         if (nextEmail) await link.mutateAsync({ memberId: saved.id, email: nextEmail })
         else await unlink.mutateAsync(saved.id)
       }
@@ -105,13 +113,15 @@ export function MemberFormDrawer({ open, onOpenChange, member, linkedEmail }: Pr
     }
   })
 
+  const title = isEdit ? (isGuest ? '게스트 수정' : '회원 수정') : isGuest ? '게스트 추가' : '회원 추가'
+
   return (
     <Drawer open={open} onOpenChange={onOpenChange}>
       <DrawerContent>
         <DrawerHeader className="text-left">
-          <DrawerTitle>{isEdit ? '회원 수정' : '회원 추가'}</DrawerTitle>
+          <DrawerTitle>{title}</DrawerTitle>
           <DrawerDescription className="sr-only">
-            회원 정보와 로그인 계정을 설정합니다
+            {isGuest ? '게스트 이름을 설정합니다' : '회원 정보와 로그인 계정을 설정합니다'}
           </DrawerDescription>
         </DrawerHeader>
 
@@ -131,12 +141,12 @@ export function MemberFormDrawer({ open, onOpenChange, member, linkedEmail }: Pr
             )}
           </div>
 
-          <ToggleRow
-            label="게스트"
-            hint="계정 없이 매칭에만 참여합니다"
-            checked={isGuest}
-            onChange={(v) => setValue('isGuest', v, { shouldDirty: true })}
-          />
+          {isGuest && (
+            <p className="rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
+              게스트는 계정 없이 매칭에만 참여하고 랭킹에 노출되지 않습니다. 회원과 게스트는
+              등록할 때 정해지며 서로 바꿀 수 없습니다.
+            </p>
+          )}
 
           {!isGuest && (
             <>

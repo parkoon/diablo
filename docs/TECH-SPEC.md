@@ -367,36 +367,72 @@ create policy "admin write" on matches
   for all to authenticated using (is_admin()) with check (is_admin());
 ```
 
-**컬럼 단위 제한** — RLS로는 컬럼을 막을 수 없으므로 `GRANT`로 좁힌다
+**컬럼 보호는 GRANT 가 아니라 트리거로 한다**
+
+컬럼 단위 `GRANT` 로 좁히는 방법도 있지만, 실제 구현은 **트리거 강제**를 택했다.
+`GRANT` 는 컬럼을 빼는 것으로 끝나지만, 트리거는 **값을 덮어써서** 우회 자체를 없앤다.
 
 ```sql
-revoke all on matches from authenticated;
-grant select on matches to authenticated;
-grant update (games_a, games_b, status) on matches to authenticated;
-```
-
-> `recorded_by`는 GRANT에서 제외한다. 클라이언트가 직접 쓸 수 없고 트리거만 채운다.
-
-**기록자 각인 트리거** — 자기 신고를 믿지 않는다
-
-```sql
-create function public.stamp_recorder() returns trigger
+-- insert: 기록자 필드는 항상 비운다
+create function public.guard_match_insert() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
-  new.recorded_by := current_member_id();
-  new.recorded_at := now();
+  new.recorded_by := null;
+  new.recorded_at := null;
   return new;
 end $$;
 
-create trigger matches_stamp_recorder
-  before update on matches
-  for each row
-  when (old.status = 'scheduled' and new.status = 'done')
-  execute function stamp_recorder();
+-- update: 선수 구성 변경 차단 + 기록자 각인
+create function public.guard_match_update() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() then
+    if new.a1 is distinct from old.a1 or new.a2 is distinct from old.a2
+    or new.b1 is distinct from old.b1 or new.b2 is distinct from old.b2
+    or new.round_id is distinct from old.round_id
+    or new.court_no is distinct from old.court_no then
+      raise exception '참가자 구성은 운영진만 변경할 수 있습니다'
+        using errcode = 'check_violation';
+    end if;
+  end if;
+
+  if old.status = 'scheduled' and new.status = 'done' then
+    new.recorded_by := public.current_member_id();
+    new.recorded_at := now();
+  else
+    -- 그 외 경로에서는 기록자를 임의로 바꿀 수 없다
+    new.recorded_by := old.recorded_by;
+    new.recorded_at := old.recorded_at;
+  end if;
+  return new;
+end $$;
 ```
 
 > 클라이언트가 `recorded_by`에 남의 이름을 넣는 것이 **구조적으로 불가능**하다.
-> GRANT에서 컬럼이 빠져 있고, 값은 서버가 `auth.uid()`로부터 직접 유도한다.
+> 값은 서버가 `auth.uid()`로부터 직접 유도하고, 그 외 경로에서는 이전 값을 되돌려 놓는다.
+>
+> 정정(`done` → `done`)에서도 `recorded_by`는 **최초 기록자로 유지된다.**
+> 운영진이 스코어를 고쳐도 "누가 원래 기록했는가"는 지워지지 않는다.
+>
+> 선수 구성 변경 차단이 여기 있는 이유는 RLS 만으로는 부족하기 때문이다 —
+> 참가자는 `scheduled → done` 업데이트 권한이 있으므로, 같은 요청에 선수까지
+> 바꿔 넣는 것을 막을 수단이 정책 조건만으로는 없다.
+
+### 4.5 라운드 확정 RPC
+
+라운드 확정은 `rounds` · `round_rosters` · `matches` 세 테이블에 걸친다.
+클라이언트에서 순차 insert 하면 중간에 끊겼을 때 **매치 없는 유령 라운드**가 남고,
+그 명단이 출전율의 분모(`roster_count`)로 잡혀 이후 매칭 우선순위를 왜곡한다.
+
+```sql
+create function public.create_round(
+  p_play_date date, p_seq int, p_roster_ids uuid[], p_matches jsonb
+) returns rounds
+language plpgsql security invoker
+```
+
+> `security invoker` 이므로 **RLS 가 그대로 적용된다** — 운영진이 아니면 내부 insert 가
+> "admin write" 정책에 걸려 트랜잭션째로 롤백된다. 권한 검사를 두 곳에 두지 않는다.
 
 **이 설계의 성질**
 

@@ -1,7 +1,7 @@
 import { NavLink, Outlet } from 'react-router'
 import { CalendarDays, LogOut, Settings, Trophy } from 'lucide-react'
 import { cn } from '@/utils/cn'
-import { signOut, useIsAdmin, useMe } from '@/lib/auth'
+import { useIsAdmin, useMe, useSignOut } from '@/lib/auth'
 
 const NAV = [
   { to: '/round', label: '라운드', icon: CalendarDays, adminOnly: false },
@@ -20,6 +20,7 @@ const MOBILE_WIDTH = 'mx-auto w-full max-w-[26rem]'
 export default function AppRoot() {
   const { data: me } = useMe()
   const isAdmin = useIsAdmin()
+  const signOut = useSignOut()
   const nav = NAV.filter((item) => !item.adminOnly || isAdmin)
 
   return (

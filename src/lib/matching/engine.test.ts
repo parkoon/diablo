@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildRound } from './engine'
+import { sortByPriority } from './priority'
 import { encounterKey, type Candidate, type PairConstraint } from './types'
 
 /** 테스트용 후보 생성. 기본값은 "첫 라운드, 실력 중간" */
@@ -95,6 +96,53 @@ describe('buildRound — 배정 무결성', () => {
     const result = buildRound(roster(16))
 
     expect(result.assignments.map((a) => a.courtNo)).toEqual([1, 2, 3])
+  })
+})
+
+describe('sortByPriority — 계층적 동점 처리 (기획서 §4.2)', () => {
+  const ids = (list: Candidate[]) => sortByPriority(list).map((c) => c.memberId)
+
+  it('출전율이 낮은 사람이 먼저 온다', () => {
+    const list = [
+      member('a', { playRate: 0.8 }),
+      member('b', { playRate: 0.2 }),
+      member('c', { playRate: 0.5 }),
+    ]
+
+    expect(ids(list)).toEqual(['b', 'c', 'a'])
+  })
+
+  it('출전율이 같을 때만 오래 쉰 사람이 먼저 온다', () => {
+    const list = [
+      member('a', { playRate: 0.5, idleRounds: 1 }),
+      member('b', { playRate: 0.5, idleRounds: 4 }),
+      member('c', { playRate: 0.5, idleRounds: 0 }),
+    ]
+
+    expect(ids(list)).toEqual(['b', 'a', 'c'])
+  })
+
+  it('오래 쉬었어도 출전율이 높으면 뒤로 간다 — 휴식이 출전율을 못 이긴다', () => {
+    // 가중합으로 섞으면 b 가 앞서지만, 출전율이 1순위 기준이므로 a 가 먼저다
+    const list = [
+      member('a', { playRate: 0.4, idleRounds: 0 }),
+      member('b', { playRate: 0.5, idleRounds: 3 }),
+    ]
+
+    expect(ids(list)).toEqual(['a', 'b'])
+  })
+
+  it('완전 동률이면 memberId 로 결정된다', () => {
+    const list = [member('c'), member('a'), member('b')]
+
+    expect(ids(list)).toEqual(['a', 'b', 'c'])
+  })
+
+  it('입력 배열을 변형하지 않는다', () => {
+    const list = [member('c', { playRate: 0.9 }), member('a')]
+    sortByPriority(list)
+
+    expect(list.map((c) => c.memberId)).toEqual(['c', 'a'])
   })
 })
 
