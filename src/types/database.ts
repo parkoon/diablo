@@ -17,6 +17,8 @@ export type Json =
   | Json[]
 
 export type Database = {
+  // Allows to automatically instantiate createClient with right options
+  // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
     PostgrestVersion: "14.15"
   }
@@ -525,6 +527,27 @@ export type Database = {
       }
     }
     Functions: {
+      create_round: {
+        Args: {
+          p_matches: Json
+          p_play_date: string
+          p_roster_ids: string[]
+          p_seq: number
+        }
+        Returns: {
+          created_at: string
+          id: string
+          play_date: string
+          seq: number
+          status: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "rounds"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       current_member_id: { Args: never; Returns: string }
       daily_play_rates: {
         Args: { p_date: string }

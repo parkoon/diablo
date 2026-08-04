@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Check, Lock } from 'lucide-react'
+import { Ban, Check, Lock, Pencil, Undo2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { VALID_LOSER_GAMES, WINNING_GAMES } from '@/config/constants'
@@ -14,37 +14,62 @@ type Props = {
   myId: string | undefined
   isAdmin: boolean
   onRecord: (gamesA: number, gamesB: number) => Promise<unknown>
+  /** 운영진 정정 — 이미 기록된 스코어를 고친다 */
+  onAmend: (gamesA: number, gamesB: number) => Promise<unknown>
+  /** 미완 처리 / 되돌리기 */
+  onSetVoid: (voided: boolean) => Promise<unknown>
 }
 
-export function MatchCard({ match, nameOf, myId, isAdmin, onRecord }: Props) {
+export function MatchCard({
+  match,
+  nameOf,
+  myId,
+  isAdmin,
+  onRecord,
+  onAmend,
+  onSetVoid,
+}: Props) {
   const [winner, setWinner] = useState<'A' | 'B' | null>(null)
+  const [amending, setAmending] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [saving, setSaving] = useState(false)
+  const [busy, setBusy] = useState(false)
 
   const done = match.status === 'done'
+  const voided = match.status === 'void'
   const isParticipant = !!myId && [match.a1, match.a2, match.b1, match.b2].includes(myId)
-  const canRecord = !done && (isParticipant || isAdmin)
 
-  const submit = async (loserGames: number) => {
-    if (!winner) return
-    setSaving(true)
+  // 기록은 참가자 본인 또는 운영진(대신 기록)만. 정정은 운영진만.
+  const canRecord = !done && !voided && (isParticipant || isAdmin)
+  const entryOpen = canRecord || amending
+
+  const run = async (fn: () => Promise<unknown>, fallback: string) => {
+    setBusy(true)
     setError(null)
     try {
-      const a = winner === 'A' ? WINNING_GAMES : loserGames
-      const b = winner === 'B' ? WINNING_GAMES : loserGames
-      await onRecord(a, b)
+      await fn()
       setWinner(null)
+      setAmending(false)
     } catch (e) {
-      setError(toErrorMessage(e, '기록에 실패했습니다'))
+      setError(toErrorMessage(e, fallback))
     } finally {
-      setSaving(false)
+      setBusy(false)
     }
+  }
+
+  const submitScore = (loserGames: number) => {
+    if (!winner) return
+    const a = winner === 'A' ? WINNING_GAMES : loserGames
+    const b = winner === 'B' ? WINNING_GAMES : loserGames
+    return run(
+      () => (amending ? onAmend(a, b) : onRecord(a, b)),
+      amending ? '정정에 실패했습니다' : '기록에 실패했습니다',
+    )
   }
 
   const teamAWon = done && (match.games_a ?? 0) > (match.games_b ?? 0)
 
   return (
-    <Card className="gap-0 py-4">
+    <Card className={cn('gap-0 py-4', voided && 'opacity-60')}>
       <CardContent className="space-y-3 px-4">
         <div className="flex items-center justify-between">
           <span className="text-[10px] uppercase tracking-[0.1em] text-primary">
@@ -54,6 +79,12 @@ export function MatchCard({ match, nameOf, myId, isAdmin, onRecord }: Props) {
             <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
               <Check className="size-3" aria-hidden />
               기록 완료
+            </span>
+          )}
+          {voided && (
+            <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+              <Ban className="size-3" aria-hidden />
+              미완 · 전적 미반영
             </span>
           )}
         </div>
@@ -85,17 +116,26 @@ export function MatchCard({ match, nameOf, myId, isAdmin, onRecord }: Props) {
           </div>
         </div>
 
-        {!done && !canRecord && (
+        {!done && !voided && !canRecord && (
           <p className="inline-flex items-center gap-1 text-xs text-muted-foreground">
             <Lock className="size-3" aria-hidden />이 매치 참가자만 기록할 수 있어요
           </p>
         )}
 
-        {canRecord && (
+        {entryOpen && (
           <div className="space-y-2 border-t border-border pt-3">
             {!winner ? (
               <>
-                <p className="text-xs text-muted-foreground">이긴 팀을 고르세요</p>
+                <div className="flex items-center justify-between">
+                  <p className="text-xs text-muted-foreground">
+                    {amending ? '정정할 승자를 고르세요' : '이긴 팀을 고르세요'}
+                  </p>
+                  {amending && (
+                    <Button variant="ghost" size="sm" onClick={() => setAmending(false)}>
+                      취소
+                    </Button>
+                  )}
+                </div>
                 <div className="flex gap-2">
                   <Button
                     variant="secondary"
@@ -129,8 +169,8 @@ export function MatchCard({ match, nameOf, myId, isAdmin, onRecord }: Props) {
                       key={g}
                       size="lg"
                       className="h-12 text-base tabular-nums"
-                      disabled={saving}
-                      onClick={() => submit(g)}
+                      disabled={busy}
+                      onClick={() => submitScore(g)}
                       aria-label={`${WINNING_GAMES} 대 ${g}`}
                     >
                       {g}
@@ -142,13 +182,54 @@ export function MatchCard({ match, nameOf, myId, isAdmin, onRecord }: Props) {
                 </p>
               </>
             )}
+          </div>
+        )}
 
-            {error && (
-              <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">
-                {error}
-              </p>
+        {isAdmin && !amending && (
+          <div className="flex gap-2 border-t border-border pt-3">
+            {done && (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={busy}
+                onClick={() => {
+                  setWinner(null)
+                  setAmending(true)
+                }}
+              >
+                <Pencil className="size-3.5" aria-hidden />
+                기록 정정
+              </Button>
+            )}
+            {!done && !voided && (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={busy}
+                onClick={() => run(() => onSetVoid(true), '미완 처리에 실패했습니다')}
+              >
+                <Ban className="size-3.5" aria-hidden />
+                미완 처리
+              </Button>
+            )}
+            {voided && (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={busy}
+                onClick={() => run(() => onSetVoid(false), '되돌리기에 실패했습니다')}
+              >
+                <Undo2 className="size-3.5" aria-hidden />
+                되돌리기
+              </Button>
             )}
           </div>
+        )}
+
+        {error && (
+          <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">
+            {error}
+          </p>
         )}
       </CardContent>
     </Card>

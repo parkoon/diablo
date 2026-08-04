@@ -76,8 +76,37 @@ export function useIsAdmin() {
   return me?.role === 'admin'
 }
 
-export async function signOut() {
-  await supabase.auth.signOut()
+/**
+ * 로그아웃.
+ *
+ * 캐시를 비우지 않으면 다른 계정으로 다시 로그인했을 때 이전 사용자가
+ * 보던 데이터가 잠깐 그대로 보인다. 세션을 끊는 것과 화면에서 지우는 것은
+ * 별개의 일이라 둘 다 해줘야 한다.
+ */
+export function useSignOut() {
+  const qc = useQueryClient()
+
+  return async () => {
+    await supabase.auth.signOut()
+    qc.clear()
+    resetClientState()
+  }
+}
+
+/**
+ * 로그인 사용자에 묶인 클라이언트 상태를 비운다.
+ *
+ * Zustand 스토어는 React Query 캐시와 달리 `qc.clear()` 로 지워지지 않는다.
+ * 여기에 등록해두면 로그아웃이 한 곳에서 전부 정리한다.
+ */
+const clientStateResets = new Set<() => void>()
+
+export function registerClientStateReset(reset: () => void) {
+  clientStateResets.add(reset)
+}
+
+function resetClientState() {
+  for (const reset of clientStateResets) reset()
 }
 
 export async function signInWithPassword(email: string, password: string) {

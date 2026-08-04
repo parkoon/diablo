@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
-import { DEFAULT_SKILL, DIVERSITY_WINDOW_SESSIONS } from '@/config/constants'
+import { DEFAULT_SKILL, DIVERSITY_WINDOW_SESSIONS, ROUND_POLL_MS } from '@/config/constants'
 import { encounterKey, type Candidate, type PairConstraint } from '@/lib/matching/types'
 import type { Tables } from '@/types/database'
 
@@ -65,12 +65,20 @@ export function usePlayRates(date: string) {
   })
 }
 
-/** 고정 페어 — 영구 페어 + 오늘 라운드 페어 */
+/**
+ * 매칭에 적용할 고정 페어.
+ *
+ * `scope='round'` 인 페어는 특정 라운드에만 유효하므로 제외한다.
+ * 필터가 없으면 다른 라운드용 페어까지 모든 매칭에 끌려 들어온다.
+ */
 export function useFixedPairs() {
   return useQuery({
     queryKey: roundKeys.pairs,
     queryFn: async (): Promise<PairConstraint[]> => {
-      const { data, error } = await supabase.from('fixed_pairs').select('member_a, member_b')
+      const { data, error } = await supabase
+        .from('fixed_pairs')
+        .select('member_a, member_b')
+        .eq('scope', 'permanent')
       if (error) throw error
       return data.map((p) => ({ a: p.member_a, b: p.member_b }))
     },
@@ -94,10 +102,18 @@ export function useEncounters() {
 
 export type RoundWithMatches = Round & { matches: Match[]; rosterIds: string[] }
 
-/** 오늘의 라운드 (매치 · 명단 포함), 최신순 */
+/**
+ * 오늘의 라운드 (매치 · 명단 포함), 최신순.
+ *
+ * 같은 라운드를 여러 명이 동시에 보고 각자 자기 코트를 기록하므로
+ * 주기적으로 다시 읽는다. 이게 없으면 "3면이 다 끝났는지"를
+ * 직접 새로고침해야만 알 수 있다.
+ */
 export function useTodayRounds(date: string) {
   return useQuery({
     queryKey: roundKeys.todayRounds(date),
+    refetchInterval: ROUND_POLL_MS,
+    refetchOnWindowFocus: true,
     queryFn: async (): Promise<RoundWithMatches[]> => {
       const { data: rounds, error } = await supabase
         .from('rounds')

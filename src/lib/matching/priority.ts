@@ -16,8 +16,12 @@ const IDLE_WEIGHT = 1 - PLAY_RATE_WEIGHT
 /**
  * 우선순위 점수 (0~1). 높을수록 먼저 출전해야 한다.
  *
- * - 출전율이 낮을수록 높다 — "그날 얼마나 못 뛰었나"
- * - 동률이면 오래 쉰 쪽이 높다
+ * **이 값은 매칭 점수의 공정성 항(§6.4)에만 쓴다.** 명단 정렬에는 쓰지 않는다 —
+ * 정렬은 `sortByPriority` 의 계층 비교가 담당한다.
+ *
+ * 점수화가 따로 필요한 이유는 조합을 비교할 때 연속값이 있어야 하기 때문이다.
+ * "출전율 0.4인 사람 하나"와 "0.5인 사람 둘" 중 어느 조합이 더 공정한지는
+ * 순위만으로는 답할 수 없다.
  */
 export function priorityScore(c: Candidate): number {
   const byPlayRate = 1 - clamp01(c.playRate)
@@ -26,16 +30,27 @@ export function priorityScore(c: Candidate): number {
 }
 
 /**
- * 우선순위 내림차순 정렬.
+ * 명단 정렬 — 앵커를 고르는 순서다.
  *
- * memberId 를 마지막 tie-break 로 써서 **항상 같은 입력에 같은 출력**이 나오게 한다.
- * 첫 라운드에는 전원이 `playRate 0 · idleRounds 0` 으로 완전히 동률이므로
- * 이 tie-break 가 없으면 결과가 비결정적이 된다.
+ * 기획서 §4.2 의 동점 처리 규칙을 **계층적으로** 적용한다.
+ * 가중합으로 섞으면 출전율이 더 높은 사람이 앞설 수 있어
+ * "출전율 편차 ≤ 0.15"(§11 성공 지표)와 반대로 작동한다.
+ *
+ *   1. 출전율 낮은 순      — 그날 얼마나 못 뛰었나
+ *   2. 오래 쉰 순          — 동점일 때만
+ *   3. memberId           — 결정성 확보
+ *
+ * 3번이 필요한 이유는 첫 라운드에 전원이 `playRate 0 · idleRounds 0` 으로
+ * 완전히 동률이기 때문이다. 이게 없으면 같은 입력에 다른 결과가 나온다.
  */
 export function sortByPriority(candidates: readonly Candidate[]): Candidate[] {
   return [...candidates].sort((x, y) => {
-    const diff = priorityScore(y) - priorityScore(x)
-    if (Math.abs(diff) > 1e-9) return diff
+    const byPlayRate = clamp01(x.playRate) - clamp01(y.playRate)
+    if (Math.abs(byPlayRate) > 1e-9) return byPlayRate
+
+    const byIdle = y.idleRounds - x.idleRounds
+    if (byIdle !== 0) return byIdle
+
     return x.memberId < y.memberId ? -1 : x.memberId > y.memberId ? 1 : 0
   })
 }

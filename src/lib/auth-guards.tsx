@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Navigate } from 'react-router'
-import { signOut, useIsAdmin, useMe, useSession } from './auth'
+import { useIsAdmin, useMe, useSession, useSignOut } from './auth'
 
 function Loading() {
   return <div className="px-4 py-10 text-center text-sm text-muted-foreground">불러오는 중…</div>
@@ -10,6 +10,7 @@ function Loading() {
 export function ProtectedRoute({ children }: { children: ReactNode }) {
   const { data: session, isPending } = useSession()
   const { data: me, isPending: mePending } = useMe()
+  const signOut = useSignOut()
 
   if (isPending) return <Loading />
   if (!session) return <Navigate to="/login" replace />

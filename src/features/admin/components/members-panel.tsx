@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Pencil, Plus, UserRound } from 'lucide-react'
+import { Pencil, Plus, UserPlus, UserRound } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { MemberFormDrawer } from './member-form-drawer'
@@ -9,14 +9,18 @@ export function MembersPanel() {
   const { data: members, isPending, error } = useMembers()
   const { data: emails } = useAccountEmails()
   const [editing, setEditing] = useState<Member | undefined>()
+  const [asGuest, setAsGuest] = useState(false)
   const [open, setOpen] = useState(false)
 
-  const openNew = () => {
+  // 회원과 게스트는 등록 이후 서로 바꿀 수 없으므로 등록 입구를 나눈다
+  const openNew = (guest: boolean) => {
     setEditing(undefined)
+    setAsGuest(guest)
     setOpen(true)
   }
   const openEdit = (m: Member) => {
     setEditing(m)
+    setAsGuest(m.is_guest)
     setOpen(true)
   }
 
@@ -34,16 +38,22 @@ export function MembersPanel() {
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">
           회원 {active.filter((m) => !m.is_guest).length}명
           {active.some((m) => m.is_guest) &&
             ` · 게스트 ${active.filter((m) => m.is_guest).length}명`}
         </p>
-        <Button size="lg" onClick={openNew}>
-          <Plus aria-hidden />
-          추가
-        </Button>
+        <div className="flex gap-2">
+          <Button variant="secondary" size="lg" onClick={() => openNew(true)}>
+            <UserPlus aria-hidden />
+            게스트
+          </Button>
+          <Button size="lg" onClick={() => openNew(false)}>
+            <Plus aria-hidden />
+            회원
+          </Button>
+        </div>
       </div>
 
       {members.length === 0 ? (
@@ -74,6 +84,7 @@ export function MembersPanel() {
         onOpenChange={setOpen}
         member={editing}
         linkedEmail={editing ? emails?.get(editing.id) : undefined}
+        asGuest={asGuest}
       />
     </div>
   )

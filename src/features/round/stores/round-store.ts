@@ -6,6 +6,7 @@
  * @see docs/TECH-SPEC.md §3
  */
 import { create } from 'zustand'
+import { registerClientStateReset } from '@/lib/auth'
 import { buildRound } from '@/lib/matching/engine'
 import type { Candidate, MatchingResult, PairConstraint } from '@/lib/matching/types'
 
@@ -52,6 +53,9 @@ export const useRoundStore = create<RoundState>((set) => ({
 
   reset: () => set({ selected: {}, draft: null }),
 }))
+
+// 로그아웃하면 이 스토어도 함께 비워진다
+registerClientStateReset(() => useRoundStore.getState().reset())
 
 export function selectedIdSet(selected: Record<string, boolean>): Set<string> {
   return new Set(Object.entries(selected).filter(([, on]) => on).map(([id]) => id))
